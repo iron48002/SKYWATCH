@@ -24,6 +24,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import sys
 import urllib.parse
 import urllib.request
@@ -62,13 +63,16 @@ except ImportError as exc:  # pragma: no cover - depends on the environment
 # Configuration
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 logger = logging.getLogger("skywatcher")
 
 # On Vercel only /tmp is writable, so data files go there instead of the home folder.
 DATA_DIR = (
     Path("/tmp/.skywatcher") if os.environ.get("VERCEL") else Path.home() / ".skywatcher"
 )
+# Data files committed next to this script (data/de421.bsp, data/bright_stars_mag5.csv)
+# are copied into DATA_DIR on start, so nothing has to be downloaded at runtime.
+BUNDLED_DIR = Path(__file__).resolve().parent / "data"
 EPHEMERIS_FILE = "de421.bsp"
 GEOCODER_USER_AGENT = "skywatcher-nived-vercel-app"
 GEOCODER_TIMEOUT_S = 10
@@ -210,6 +214,19 @@ MESSIER_CATALOGUE: tuple[tuple[str, float, float, float, str], ...] = (
     ("M109", 11.9600, 53.3833, 9.8, _GAL),
     ("M110", 0.6733, 41.6833, 9.4, _GAL),
 )
+
+
+def seed_data_dir() -> None:
+    """Copy any bundled data files into DATA_DIR (skips files already there)."""
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        if BUNDLED_DIR.is_dir():
+            for src in BUNDLED_DIR.iterdir():
+                dest = DATA_DIR / src.name
+                if src.is_file() and not dest.exists():
+                    shutil.copy2(src, dest)
+    except OSError as exc:
+        logger.debug("Could not copy bundled data: %s", exc)
 
 
 # --------------------------------------------------------------------------- #
@@ -498,6 +515,7 @@ class SkyEngine:
     def __init__(self, location: Location) -> None:
         """Load the ephemeris and build the object catalogues."""
         self.location = location
+        seed_data_dir()
         self._loader = Loader(str(DATA_DIR))
         self.ts = self._loader.timescale()
         self.eph = self._load_ephemeris()
